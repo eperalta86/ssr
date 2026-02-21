@@ -7,67 +7,92 @@ public class Road {
 
     GamePanel gp;
 
- // Configuración base
-    private final int BASE_WIDTH = 300;
+    private final int BASE_WIDTH = 280;
     private int currentWidth;
-    private int roadX;
+    private final int LANE_COUNT = 3;
     private int segmentY = 0;
 
-    //sway
+    // oscilacion
     private double swayTime = 0;
     private int swayOffset = 0;
-    private double swaySpeed = 0.01; 
+    private double swaySpeed = 0.01;
+    private int swayAmplitude = 60;
 
-    private int swayAmplitude = 40;  
-
-    //breathing
+    // respiracion
     private double breathTime = 0;
-    private double breathSpeed = 0.016; 
+    private double breathSpeed = 0.016;
     private int breathAmplitude = 20;
+
+    // colores
+    private final Color ROAD_COLOR = new Color(70, 70, 70);
+    private final Color GRASS_COLOR = new Color(0, 90, 0);
 
     public Road(GamePanel gp) {
         this.gp = gp;
-        this.roadX = gp.SCREEN_WIDTH / 2; 
         this.currentWidth = BASE_WIDTH;
     }
 
+    public void reset() {
+        segmentY = 0;
+        swayTime = 0;
+        swayOffset = 0;
+        breathTime = 0;
+        currentWidth = BASE_WIDTH;
+    }
+
     public void update(int playerSpeed) {
-        //scroll vertical
         segmentY += playerSpeed;
-        if (segmentY >= 100) { 
-            segmentY = 0;
-        }
+        while (segmentY >= 40) segmentY -= 40;
 
         if (playerSpeed > 0) {
-            
             swayTime += swaySpeed;
-            swayOffset = (int) (swayAmplitude * Math.sin(swayTime)); 
+            swayOffset = (int) (swayAmplitude * Math.sin(swayTime));
 
             breathTime += breathSpeed;
             int widthVariation = (int) (breathAmplitude * Math.sin(breathTime));
             currentWidth = BASE_WIDTH + widthVariation;
         }
     }
-    public void draw(Graphics2D g2) {
-        int currentCenterX = roadX + swayOffset;
 
-        g2.setColor(Color.GRAY);
-        g2.fillRect(currentCenterX - currentWidth / 2, 0, currentWidth, gp.SCREEN_HEIGHT);
-        g2.setColor(Color.GREEN.darker());
-        g2.fillRect(0, 0, currentCenterX - currentWidth / 2, gp.SCREEN_HEIGHT);
-        g2.fillRect(currentCenterX + currentWidth / 2, 0, gp.SCREEN_WIDTH, gp.SCREEN_HEIGHT); 
-        g2.setColor(Color.WHITE);
-        for (int i = -100; i < gp.SCREEN_HEIGHT; i += 100) {
-            int lineY = i + segmentY; 
-            g2.fillRect(currentCenterX - 5, lineY, 10, 50); 
-        }
+    public int getCenterAtY(int y) {
+        return gp.SCREEN_WIDTH / 2 + swayOffset;
     }
-    
-    public int getCurrentCenter() {
-        return roadX + swayOffset;
-    }
-    
-    public int getCurrentWidth() {
+
+    public int getRoadWidth() {
         return currentWidth;
+    }
+
+    public int getLaneCount() {
+        return LANE_COUNT;
+    }
+
+    public void draw(Graphics2D g2) {
+        int cx = getCenterAtY(0);
+        int halfW = currentWidth / 2;
+
+        // pasto
+        g2.setColor(GRASS_COLOR);
+        g2.fillRect(0, 0, cx - halfW, gp.SCREEN_HEIGHT);
+        g2.fillRect(cx + halfW, 0, gp.SCREEN_WIDTH - (cx + halfW), gp.SCREEN_HEIGHT);
+
+        // asfalto
+        g2.setColor(ROAD_COLOR);
+        g2.fillRect(cx - halfW, 0, currentWidth, gp.SCREEN_HEIGHT);
+
+        // bordes blancos solidos
+        g2.setColor(Color.WHITE);
+        g2.fillRect(cx - halfW, 0, 3, gp.SCREEN_HEIGHT);
+        g2.fillRect(cx + halfW - 3, 0, 3, gp.SCREEN_HEIGHT);
+
+        // lineas de carril
+        int laneWidth = currentWidth / LANE_COUNT;
+        for (int lane = 1; lane < LANE_COUNT; lane++) {
+            int laneX = cx - currentWidth / 2 + lane * laneWidth;
+            for (int baseY = -80; baseY < gp.SCREEN_HEIGHT + 80; baseY += 40) {
+                int dashY = baseY + segmentY;
+                if (dashY < 0 || dashY >= gp.SCREEN_HEIGHT) continue;
+                g2.fillRect(laneX - 2, dashY, 4, 20);
+            }
+        }
     }
 }

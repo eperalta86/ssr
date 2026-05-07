@@ -26,6 +26,8 @@ public class Road {
     // colores
     private final Color ROAD_COLOR = new Color(70, 70, 70);
     private final Color GRASS_COLOR = new Color(0, 90, 0);
+    private final Color ICE_ROAD_COLOR = new Color(220, 230, 240);
+    private final Color ICE_LINE_COLOR = new Color(150, 170, 190);
 
     public Road(GamePanel gp) {
         this.gp = gp;
@@ -75,12 +77,13 @@ public class Road {
         g2.fillRect(0, 0, cx - halfW, gp.SCREEN_HEIGHT);
         g2.fillRect(cx + halfW, 0, gp.SCREEN_WIDTH - (cx + halfW), gp.SCREEN_HEIGHT);
 
-        // asfalto
-        g2.setColor(ROAD_COLOR);
+        // asfalto (cambia a hielo en slip zones)
+        g2.setColor(gp.inSlipZone ? ICE_ROAD_COLOR : ROAD_COLOR);
         g2.fillRect(cx - halfW, 0, currentWidth, gp.SCREEN_HEIGHT);
 
-        // bordes blancos solidos
-        g2.setColor(Color.WHITE);
+        // bordes y lineas (color tenue en hielo para mantener contraste)
+        Color lineColor = gp.inSlipZone ? ICE_LINE_COLOR : Color.WHITE;
+        g2.setColor(lineColor);
         g2.fillRect(cx - halfW, 0, 3, gp.SCREEN_HEIGHT);
         g2.fillRect(cx + halfW - 3, 0, 3, gp.SCREEN_HEIGHT);
 

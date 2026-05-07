@@ -1,3 +1,5 @@
+package com.speedrace;
+
 import javax.swing.JPanel;
 import java.awt.Color;
 import java.awt.Dimension;
@@ -16,7 +18,7 @@ public class GamePanel extends JPanel implements Runnable {
     final int SCREEN_HEIGHT = 600;
     final int FPS = 60;
 
-    // Estados
+    // estados
     static final int STATE_TITLE = 0;
     static final int STATE_PLAYING = 1;
     static final int STATE_GAME_OVER = 2;
@@ -28,7 +30,7 @@ public class GamePanel extends JPanel implements Runnable {
     Player player = new Player(this, keyH, road);
     Random random = new Random();
 
-    // Enemigos
+    // enemigos
     ArrayList<EnemyCar> enemies = new ArrayList<>();
     int spawnTimer = 0;
     int spawnInterval = 90;
@@ -44,7 +46,13 @@ public class GamePanel extends JPanel implements Runnable {
     int blinkTimer = 0;
     boolean enterPrevious = false;
 
-    // Colores de autos enemigos
+    // slip zones (zonas de hielo) — ciclo fijo
+    boolean inSlipZone = false;
+    int slipZoneTimer = 0;
+    static final int SLIP_DURATION = 15 * 60;    // 15 segundos de hielo
+    static final int NORMAL_DURATION = 25 * 60;  // 25 segundos de carretera normal
+
+    // colores de autos enemigos
     Color[][] carColors = {
         {Color.WHITE, Color.LIGHT_GRAY},
         {Color.CYAN, new Color(0, 100, 180)},
@@ -82,6 +90,8 @@ public class GamePanel extends JPanel implements Runnable {
                 update();
                 repaint();
                 delta--;
+            } else {
+                try { Thread.sleep(1); } catch (InterruptedException ignored) {}
             }
         }
     }
@@ -119,13 +129,15 @@ public class GamePanel extends JPanel implements Runnable {
         spawnTimer = 0;
         lastExtend = 0;
         extendDisplay = 0;
+        inSlipZone = false;
+        slipZoneTimer = NORMAL_DURATION;
     }
 
     private void updatePlaying() {
         road.update(player.speed);
         player.update();
 
-        // Temporizador
+        // temporizador
         if (!player.crashed) {
             gameTime--;
         }
@@ -135,26 +147,35 @@ public class GamePanel extends JPanel implements Runnable {
             return;
         }
 
-        // Distancia y puntuacion
-        distance += player.speed;
-        score = distance / 10;
+        // distancia y puntuacion (solo cuenta cuando esta en la carretera)
+        if (player.isOnRoad()) {
+            distance += player.speed;
+            score = distance / 10;
+        }
 
-        // Extend time cada 200 puntos
-        if (score / 200 > lastExtend) {
-            lastExtend = score / 200;
+        // extend time cada 3000 puntos
+        if (score / 3000 > lastExtend) {
+            lastExtend = score / 3000;
             gameTime += 10 * 60;
             extendDisplay = 90;
         }
 
-        // Spawn enemigos
+        // slip zones (hielo): ciclo fijo (25s normal / 15s hielo)
+        slipZoneTimer--;
+        if (slipZoneTimer <= 0) {
+            inSlipZone = !inSlipZone;
+            slipZoneTimer = inSlipZone ? SLIP_DURATION : NORMAL_DURATION;
+        }
+
+        // spawn enemigos
         spawnTimer++;
         int currentInterval = Math.max(30, spawnInterval - score / 50);
-        if (spawnTimer >= currentInterval && player.speed > 0) {
+        if (spawnTimer >= currentInterval) {
             spawnEnemy();
             spawnTimer = 0;
         }
 
-        // Update enemigos
+        // update enemigos
         Iterator<EnemyCar> it = enemies.iterator();
         while (it.hasNext()) {
             EnemyCar e = it.next();
@@ -162,7 +183,7 @@ public class GamePanel extends JPanel implements Runnable {
 
             if (!e.passed && e.y > player.y + player.height) {
                 e.passed = true;
-                score += 10;
+                if (player.isOnRoad()) score += 10;
             }
 
             if (e.isOffScreen(SCREEN_HEIGHT)) {
@@ -176,7 +197,6 @@ public class GamePanel extends JPanel implements Runnable {
             for (EnemyCar e : enemies) {
                 if (playerRect.intersects(e.getCollisionRect())) {
                     player.crash();
-                    gameTime -= 3 * 60;
                     break;
                 }
             }
@@ -192,7 +212,18 @@ public class GamePanel extends JPanel implements Runnable {
         int enemySpeed = 3 + random.nextInt(6);
         Color[] colors = carColors[random.nextInt(carColors.length)];
 
-        enemies.add(new EnemyCar(road, laneOffset, -80, enemySpeed, colors[0], colors[1]));
+        // Si el jugador es mas rapido, spawnea arriba (lo alcanza); si no, abajo (lo pasan)
+        double startY = (player.speed > enemySpeed) ? -80 : SCREEN_HEIGHT + 80;
+
+        // 50% chance de comportamiento swerving (cambia de carril)
+        EnemyCar enemy = random.nextBoolean()
+            ? new SwervingEnemy(road, laneOffset, startY, enemySpeed, colors[0], colors[1])
+            : new EnemyCar(road, laneOffset, startY, enemySpeed, colors[0], colors[1]);
+
+        // Si nace abajo, ya esta "pasado" - no debe dar puntos cuando se aleja
+        if (startY > 0) enemy.passed = true;
+
+        enemies.add(enemy);
     }
 
     @Override
@@ -219,11 +250,11 @@ public class GamePanel extends JPanel implements Runnable {
     private void drawTitle(Graphics2D g2) {
         road.draw(g2);
 
-        // Overlay oscuro
+        // overlay oscuro
         g2.setColor(new Color(0, 0, 0, 150));
         g2.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
 
-        // Titulo
+        // titulo
         g2.setColor(Color.YELLOW);
         g2.setFont(new Font("Monospaced", Font.BOLD, 32));
         drawCentered(g2, "SUPER SPEED", 180);
@@ -233,14 +264,14 @@ public class GamePanel extends JPanel implements Runnable {
         g2.setFont(new Font("Monospaced", Font.PLAIN, 14));
         drawCentered(g2, "TAITO 1978 - CLONE", 260);
 
-        // Parpadeo ENTER
+        // parpadeo ENTER
         if ((blinkTimer / 30) % 2 == 0) {
             g2.setColor(Color.GREEN);
             g2.setFont(new Font("Monospaced", Font.BOLD, 20));
             drawCentered(g2, "PRESS ENTER", 380);
         }
 
-        // Controles
+        // controles
         g2.setColor(Color.GRAY);
         g2.setFont(new Font("Monospaced", Font.PLAIN, 13));
         drawCentered(g2, "UP/W - Acelerar", 440);
@@ -259,7 +290,7 @@ public class GamePanel extends JPanel implements Runnable {
         player.draw(g2);
         drawHUD(g2);
 
-        // Mostrar EXTEND TIME
+        // mostrar EXTEND TIME
         if (extendDisplay > 0) {
             g2.setColor(Color.YELLOW);
             g2.setFont(new Font("Monospaced", Font.BOLD, 28));
@@ -268,30 +299,30 @@ public class GamePanel extends JPanel implements Runnable {
     }
 
     private void drawHUD(Graphics2D g2) {
-        // Barra superior
+        // barra superior
         g2.setColor(new Color(0, 0, 0, 180));
         g2.fillRect(0, 0, SCREEN_WIDTH, 40);
 
         g2.setFont(new Font("Monospaced", Font.BOLD, 16));
 
-        // Score
+        // score
         g2.setColor(Color.WHITE);
         g2.drawString("SCORE:" + String.format("%06d", score), 10, 26);
 
-        // Tiempo
+        // tiempo
         int seconds = Math.max(0, gameTime / 60);
         g2.setColor(seconds <= 10 ? Color.RED : Color.GREEN);
         g2.drawString("TIME:" + String.format("%02d", seconds), 195, 26);
 
-        // Velocidad
+        // velocidad
         g2.setColor(Color.CYAN);
         g2.drawString("SPD:" + String.format("%02d", player.speed), 310, 26);
 
-        // Marcha
+        // marcha
         g2.setColor(player.highGear ? Color.YELLOW : Color.WHITE);
         g2.drawString(player.highGear ? "GEAR:HI" : "GEAR:LO", 410, 26);
 
-        // Barra de velocidad lateral
+        // barra de velocidad lateral
         int barX = SCREEN_WIDTH - 25;
         int barH = 200;
         int barY = SCREEN_HEIGHT - barH - 20;

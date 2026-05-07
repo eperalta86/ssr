@@ -13,20 +13,33 @@ public class Player {
     int x;      // posicion absoluta en pantalla
     int y;
     int speed = 0;
+    double speedF = 0;        // acumulador sub-frame para suavidad
     boolean highGear = false;
     int maxSpeedLow = 12;
     int maxSpeedHigh = 20;
+    double accelRate = 0.3;
+    double brakeRate = 0.6;
+    double coastRate = 0.2;
+
+    // deslizamiento lateral con momentum para zonas de hielo
+    double lateralVelF = 0;
+    double slipAccel = 0.3;
+    double slipDecay = 0.97;
+    double slipMaxVel = 4;
 
     int width = 36;
     int height = 64;
 
-    // Crash
+    // auto chocado
     boolean crashed = false;
     int crashTimer = 0;
-    int crashDuration = 90;
+    int crashDuration = 120;
 
-    // Control de marcha
+    // control de marcha
     boolean gearShiftReady = true;
+
+    // off-road tracking (detención de transición cuando chocamos.)
+    boolean wasOnRoad = true;
 
     public Player(GamePanel gp, KeyHandler keyH, Road road) {
         this.gp = gp;
@@ -39,20 +52,29 @@ public class Player {
         x = gp.SCREEN_WIDTH / 2;
         y = gp.SCREEN_HEIGHT - 120;
         speed = 0;
+        speedF = 0;
+        lateralVelF = 0;
         highGear = false;
         crashed = false;
         crashTimer = 0;
+        wasOnRoad = true;
     }
 
     public void update() {
         if (crashed) {
             crashTimer--;
-            speed = 0;
-            if (crashTimer <= 0) crashed = false;
+            if (crashTimer <= 0) {
+                crashed = false;
+                // recovery: teletransportamos hacia la parte inferior derecha cuando chocamos.
+                int roadCenter = road.getCenterAtY(y + height / 2);
+                int halfRoad = road.getRoadWidth() / 2;
+                x = roadCenter + halfRoad + width / 2 + 8;
+                wasOnRoad = false;
+            }
             return;
         }
 
-        // Cambio de marcha
+        // cambio de marcha
         if (keyH.shiftGearPressed) {
             if (gearShiftReady) {
                 highGear = !highGear;
@@ -62,44 +84,60 @@ public class Player {
             gearShiftReady = true;
         }
 
-        int maxSpeed = highGear ? maxSpeedHigh : maxSpeedLow;
+        double maxSpeed = highGear ? maxSpeedHigh : maxSpeedLow;
 
-        // Aceleracion / frenado
+        // aceleracion / frenado (con acumulador sub-frame para suavidad)
         if (keyH.upPressed) {
-            if (speed < maxSpeed) speed++;
-            if (speed > maxSpeed) speed = maxSpeed;
+            speedF += accelRate;
+            if (speedF > maxSpeed) speedF = maxSpeed;
         } else if (keyH.downPressed) {
-            if (speed > 0) speed -= 2;
-            if (speed < 0) speed = 0;
+            speedF -= brakeRate;
+            if (speedF < 0) speedF = 0;
         } else {
-            if (speed > 0) speed--;
+            speedF -= coastRate;
+            if (speedF < 0) speedF = 0;
+        }
+        speed = (int) speedF;
+
+        // movimiento lateral
+        if (speedF > 0) {
+            if (gp.inSlipZone) {
+                // Hielo: input agrega momentum, decae lentamente
+                if (keyH.leftPressed) lateralVelF -= slipAccel;
+                else if (keyH.rightPressed) lateralVelF += slipAccel;
+                if (lateralVelF > slipMaxVel) lateralVelF = slipMaxVel;
+                if (lateralVelF < -slipMaxVel) lateralVelF = -slipMaxVel;
+                lateralVelF *= slipDecay;
+                x += (int) lateralVelF;
+            } else {
+                lateralVelF = 0;
+                if (keyH.leftPressed) x -= 4;
+                if (keyH.rightPressed) x += 4;
+            }
         }
 
-        // Movimiento lateral
-        if (speed > 0) {
-            if (keyH.leftPressed) x -= 4;
-            if (keyH.rightPressed) x += 4;
-        }
-
-        // Colision con bordes de carretera
-        int roadCenter = road.getCenterAtY(y + height / 2);
-        int halfRoad = road.getRoadWidth() / 2;
-        int leftEdge = roadCenter - halfRoad + width / 2 + 4;
-        int rightEdge = roadCenter + halfRoad - width / 2 - 4;
-
-        if (x < leftEdge) {
-            x = leftEdge;
+        // crash on transition from on-road to off-road
+        boolean nowOnRoad = isOnRoad();
+        if (wasOnRoad && !nowOnRoad) {
             crash();
-        } else if (x > rightEdge) {
-            x = rightEdge;
-            crash();
         }
+        wasOnRoad = isOnRoad();
     }
 
     public void crash() {
         crashed = true;
         crashTimer = crashDuration;
         speed = 0;
+        speedF = 0;
+        lateralVelF = 0;
+    }
+
+    public boolean isOnRoad() {
+        int roadCenter = road.getCenterAtY(y + height / 2);
+        int halfRoad = road.getRoadWidth() / 2;
+        int leftEdge = roadCenter - halfRoad + width / 2 + 4;
+        int rightEdge = roadCenter + halfRoad - width / 2 - 4;
+        return x >= leftEdge && x <= rightEdge;
     }
 
     public Rectangle getCollisionRect() {
@@ -112,37 +150,38 @@ public class Player {
         drawCarSprite(g2, x, y, Color.RED, Color.YELLOW);
     }
 
+    //Como no estamos usando assets dibujamos el auto a pulso con Graphics2D
     public static void drawCarSprite(Graphics2D g2, int cx, int topY, Color body, Color accent) {
-        // Ruedas (detras del cuerpo)
+        // ruedas (detras del cuerpo)
         g2.setColor(Color.DARK_GRAY);
         g2.fillRect(cx - 19, topY + 8, 6, 16);
         g2.fillRect(cx + 13, topY + 8, 6, 16);
         g2.fillRect(cx - 19, topY + 40, 6, 16);
         g2.fillRect(cx + 13, topY + 40, 6, 16);
 
-        // Cuerpo principal
+        // cuerpo principal
         g2.setColor(body);
         g2.fillRect(cx - 14, topY + 4, 28, 56);
         g2.fillRect(cx - 10, topY, 20, 64);
 
-        // Parabrisas
+        // parabrisas
         g2.setColor(new Color(120, 180, 240));
         g2.fillRect(cx - 10, topY + 10, 20, 10);
 
-        // Ventana trasera
+        // ventana trasera
         g2.fillRect(cx - 8, topY + 46, 16, 8);
 
-        // Luces delanteras
+        // luces delanteras
         g2.setColor(Color.YELLOW);
         g2.fillRect(cx - 12, topY + 2, 4, 3);
         g2.fillRect(cx + 8, topY + 2, 4, 3);
 
-        // Luces traseras
+        // luces traseras
         g2.setColor(Color.RED);
         g2.fillRect(cx - 12, topY + 58, 4, 3);
         g2.fillRect(cx + 8, topY + 58, 4, 3);
 
-        // Franja de acento
+        // franja de acento
         g2.setColor(accent);
         g2.fillRect(cx - 4, topY + 22, 8, 4);
     }
